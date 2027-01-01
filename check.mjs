@@ -87,12 +87,18 @@ function viewForBuild(id, b) {
   if (!Number.isFinite(score)) return null;
   if (!modeCounts(b, LAB_RT)) return null;
 
-  const hasWindows = Array.isArray(b.platforms)
-    ? b.platforms.includes('Windows')
-    : (b.byOs?.Windows?.reports ?? 0) > 0;
-  const hasNvidia = Array.isArray(b.gpus)
-    ? b.gpus.includes('NVIDIA')
-    : (b.byVendor?.NVIDIA?.reports ?? 0) > 0;
+  // Qualify using the site's own combination filter: filters['NVIDIA+Windows'] only exists when
+  // there are enough Windows+NVIDIA reports. Without filters, require both declared arrays to match.
+  let hasWindows, hasNvidia, qualifies;
+  if (b.filters && typeof b.filters === 'object') {
+    qualifies = Boolean(b.filters['NVIDIA+Windows']);
+    hasWindows = Boolean(b.filters.Windows || b.filters['NVIDIA+Windows']);
+    hasNvidia = Boolean(b.filters.NVIDIA || b.filters['NVIDIA+Windows']);
+  } else {
+    hasWindows = Array.isArray(b.platforms) && b.platforms.includes('Windows');
+    hasNvidia = Array.isArray(b.gpus) && b.gpus.includes('NVIDIA');
+    qualifies = Boolean(hasWindows && hasNvidia);
+  }
 
   return {
     id,
@@ -101,7 +107,7 @@ function viewForBuild(id, b) {
     score,
     testers: testers || 0,
     fps,
-    qualifies: Boolean(hasWindows && hasNvidia),
+    qualifies,
     hasWindows,
     hasNvidia,
   };
@@ -197,9 +203,15 @@ async function main() {
   const today = new Date().toISOString().slice(0, 10);
 
   if (!prevState) {
+    const bestQualifyingIdx = top3.findIndex((b) => b.qualifies);
+    const bestLine =
+      bestQualifyingIdx >= 0
+        ? `Best Windows+NVIDIA in top 3: ${top3[bestQualifyingIdx].name} (#${bestQualifyingIdx + 1}, ${top3[bestQualifyingIdx].score})`
+        : 'No Windows+NVIDIA build in top 3';
+
     await sendNtfy({
       title: `PortWatch tracker is live — current #1: ${currentTop1.name} (${currentTop1.score})`,
-      message: formatMessage(currentTop1),
+      message: `${formatMessage(currentTop1)}\n${bestLine}`,
       priority: 3,
       tags: ['white_check_mark'],
       click: 'https://portwatch-vi.xyz/#race',
