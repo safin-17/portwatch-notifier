@@ -118,10 +118,8 @@ function clickUrl(repo) {
   return 'https://portwatch-vi.xyz/#race';
 }
 
-function formatMessage(b) {
-  const fpsPart = Number.isFinite(b.fps) ? `${b.fps} fps` : 'fps n/a';
-  const repoPart = b.repo || 'no repo';
-  return `Lab ${b.score} · ${fpsPart} · ${b.testers} testers · ${repoPart}`;
+function scoreLabel(b) {
+  return Number.isFinite(b.fps) ? `${b.score}, ${b.fps} fps` : `${b.score}`;
 }
 
 async function sendNtfy(payload) {
@@ -139,7 +137,7 @@ async function sendNtfy(payload) {
     const body = await res.text().catch(() => '');
     throw new Error(`ntfy POST failed: HTTP ${res.status} ${body}`);
   }
-  console.log(`Sent notification: "${payload.title}"`);
+  console.log(`Sent notification: "${payload.message}"`);
 }
 
 async function loadState() {
@@ -191,29 +189,26 @@ async function main() {
     console.log(`  #${i + 1} ${b.name} (${b.id}) — score ${b.score}, ${b.testers} testers, ${q}`);
   }
 
-  if (ranked.length === 0) {
-    console.warn('Warning: ranked leaderboard is empty. Exiting cleanly.');
+  const winNv = ranked.filter((b) => b.qualifies);
+  if (winNv.length === 0) {
+    console.warn('Warning: no qualifying Windows+NVIDIA builds found. Exiting cleanly.');
     process.exit(0);
   }
 
-  const top3 = ranked.slice(0, 3);
+  const top3 = winNv.slice(0, 3);
+  console.log(
+    `Win+NVIDIA top 3: ${top3.map((b, i) => `#${i + 1} ${b.name} (${b.score})`).join(', ')}`
+  );
+
   const currentTop1 = top3[0];
   const prevState = await loadState();
   const prevRaw = prevState ? await readFile(STATE_PATH, 'utf8') : null;
   const today = new Date().toISOString().slice(0, 10);
 
   if (!prevState) {
-    const bestQualifyingIdx = top3.findIndex((b) => b.qualifies);
-    const bestLine =
-      bestQualifyingIdx >= 0
-        ? `Best Windows+NVIDIA in top 3: ${top3[bestQualifyingIdx].name} (#${bestQualifyingIdx + 1}, ${top3[bestQualifyingIdx].score})`
-        : 'No Windows+NVIDIA build in top 3';
-
     await sendNtfy({
-      title: `PortWatch tracker is live — current #1: ${currentTop1.name} (${currentTop1.score})`,
-      message: `${formatMessage(currentTop1)}\n${bestLine}`,
+      message: `✅ Tracker live · Top Win+NVIDIA: ${currentTop1.name} (${currentTop1.score})`,
       priority: 3,
-      tags: ['white_check_mark'],
       click: 'https://portwatch-vi.xyz/#race',
     });
 
@@ -232,22 +227,17 @@ async function main() {
 
   for (const [idx, b] of top3.entries()) {
     const rank = idx + 1;
-    if (!b.qualifies) continue;
 
     if (rank === 1 && b.id !== prevState.lastTop1) {
       alerts.push({
-        title: `🏆 New #1: ${b.name}`,
-        message: formatMessage(b),
+        message: `🏆 New #1 Win+NVIDIA: ${b.name} (${scoreLabel(b)})`,
         priority: 4,
-        tags: ['trophy'],
         click: clickUrl(b.repo),
       });
     } else if (rank >= 2 && !seenSet.has(b.id)) {
       alerts.push({
-        title: `🔥 New in top 3 (#${rank}): ${b.name}`,
-        message: formatMessage(b),
+        message: `🔥 New Win+NVIDIA top 3 (#${rank}): ${b.name} (${scoreLabel(b)})`,
         priority: 3,
-        tags: ['fire'],
         click: clickUrl(b.repo),
       });
     }
